@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+
+"""
+===============================================================================
+Indel Statistics
+===============================================================================
+
+Author  : Chandrajeet
+Version : 2.0
+
+Description
+-----------
+Computes insertion, deletion, mismatch, and identity statistics from a
+multiple sequence alignment (FASTA format).
+
+The LAST sequence in the alignment is treated as the reference sequence.
+
+Usage
+-----
+python indel_statistics.py alignment.fasta
+
+Output
+------
+alignment_statistics.csv
+alignment_statistics.txt
+
+===============================================================================
+"""
+
+import argparse
+import csv
+import os
+import sys
+from Bio import AlignIO
+
+
+# ---------------------------------------------------------------------
+# Read alignment
+# ---------------------------------------------------------------------
+
+def read_alignment(filename):
+    """Read FASTA alignment."""
+
+    if not os.path.isfile(filename):
+        sys.exit(f"ERROR: File '{filename}' not found.")
+
+    try:
+        alignment = AlignIO.read(filename, "fasta")
+    except Exception as e:
+        sys.exit(f"ERROR: {e}")
+
+    if len(alignment) < 2:
+        sys.exit("ERROR: Alignment must contain at least two sequences.")
+
+    return alignment
+
+
+# ---------------------------------------------------------------------
+# Analyze one sequence
+# ---------------------------------------------------------------------
+
+def analyze(reference, sequence):
+
+    matches = 0
+    mismatches = 0
+
+    ins_bases = 0
+    del_bases = 0
+
+    ins_events = 0
+    del_events = 0
+
+    in_ins = False
+    in_del = False
+
+    for ref_base, query_base in zip(reference, sequence):
+
+        # insertion
+        if ref_base == "-" and query_base != "-":
+
+            ins_bases += 1
+
+            if not in_ins:
+                ins_events += 1
+                in_ins = True
+
+        else:
+            in_ins = False
+
+        # deletion
+        if ref_base != "-" and query_base == "-":
+
+            del_bases += 1
+
+            if not in_del:
+                del_events += 1
+                in_del = True
+
+        else:
+            in_del = False
+
+        # matches / mismatches
+        if ref_base != "-" and query_base != "-":
+
+            if ref_base == query_base:
+                matches += 1
+            else:
+                mismatches += 1
+
+    aligned = matches + mismatches + del_bases
+
+    identity = 0
+
+    if aligned > 0:
+        identity = matches / aligned * 100
+
+    return {
+        "matches": matches,
+        "mismatches": mismatches,
+        "ins_bases": ins_bases,
+        "del_bases": del_bases,
+        "ins_events": ins_events,
+        "del_events": del_events,
+        "identity": identity,
+    }
+
+
+# ---------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------
+
+def main():
+
+    parser = argparse.ArgumentParser(
+        description="Calculate indel statistics from an aligned FASTA file."
+    )
+
+    parser.add_argument(
+        "alignment",
+        help="Aligned FASTA file"
+    )
+
+    args = parser.parse_args()
+
+    print("\nReading alignment...")
+
+    alignment = read_alignment(args.alignment)
+
+    reference = alignment[-1].seq
+
+    print(f"Reference sequence : {alignment[-1].id}")
+    print(f"Sequences analysed : {len(alignment)-1}\n")
+
+    csv_file = "alignment_statistics.csv"
+    txt_file = "alignment_statistics.txt"
+
+    print("Processing sequences...\n")
+
+    with open(csv_file, "w", newline="") as csv_out, \
+         open(txt_file, "w") as txt_out:
+
+        writer = csv.writer(csv_out)
+
+        header = [
+            "Sequence",
+            "Matches",
+            "Mismatches",
+            "Inserted Bases",
+            "Deleted Bases",
+            "Insertion Events",
+            "Deletion Events",
+            "Identity (%)"
+        ]
+
+        writer.writerow(header)
+
+        line = (
+            "{:<20}"
+            "{:>10}"
+            "{:>12}"
+            "{:>15}"
+            "{:>15}"
+            "{:>15}"
+            "{:>15}"
+            "{:>15}"
+        )
+
+        print(line.format(*header))
+        txt_out.write(line.format(*header) + "\n")
+
+        total_matches = 0
+        total_mismatches = 0
+        total_ins = 0
+        total_del = 0
+
+        for record in alignment[:-1]:
+
+            result = analyze(reference, record.seq)
+
+            writer.writerow([
+                record.id,
+                result["matches"],
+                result["mismatches"],
+                result["ins_bases"],
+                result["del_bases"],
+                result["ins_events"],
+                result["del_events"],
+                f"{result['identity']:.2f}"
+            ])
+
+            row = line.format(
+                record.id,
+                result["matches"],
+                result["mismatches"],
+                result["ins_bases"],
+                result["del_bases"],
+                result["ins_events"],
+                result["del_events"],
+                f"{result['identity']:.2f}"
+            )
+
+            print(row)
+            txt_out.write(row + "\n")
+
+            total_matches += result["matches"]
+            total_mismatches += result["mismatches"]
+            total_ins += result["ins_bases"]
+            total_del += result["del_bases"]
+
+        txt_out.write("\n")
+        txt_out.write("=" * 70 + "\n")
+        txt_out.write("SUMMARY\n")
+        txt_out.write("=" * 70 + "\n")
+
+        txt_out.write(f"Total Matches      : {total_matches}\n")
+        txt_out.write(f"Total Mismatches   : {total_mismatches}\n")
+        txt_out.write(f"Inserted Bases     : {total_ins}\n")
+        txt_out.write(f"Deleted Bases      : {total_del}\n")
+
+    print("\nAnalysis completed successfully.")
+    print(f"CSV report : {csv_file}")
+    print(f"TXT report : {txt_file}")
+
+
+if __name__ == "__main__":
+    main()
