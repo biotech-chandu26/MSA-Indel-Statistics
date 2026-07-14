@@ -1,0 +1,1 @@
+python indel_statistics.py alignment.fasta
